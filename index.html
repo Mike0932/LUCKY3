@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2026 尾牙幸運 3 抽獎系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;900&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #fef2f2; }
+        .bg-lucky { background: linear-gradient(135deg, #b91c1c 0%, #d97706 100%); }
+        .slot-box { 
+            font-size: 5rem; font-weight: 900; color: #b91c1c; background: #fff; 
+            border-radius: 1rem; width: 90px; height: 120px;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.2), 0 8px 15px rgba(0,0,0,0.2);
+        }
+        .rolling { animation: roll 0.1s infinite linear; }
+        @keyframes roll { 0%, 100% { transform: translateY(-3px); } 50% { transform: translateY(3px); } }
+    </style>
+</head>
+<body class="min-h-screen">
+
+    <nav class="bg-red-900 text-white p-4 flex justify-center space-x-10 shadow-xl border-b-4 border-yellow-600">
+        <button onclick="switchTab('bet')" class="font-bold hover:text-yellow-400">📝 員工投注</button>
+        <button onclick="authAdmin()" class="font-bold hover:text-yellow-400">⚙️ 管理開獎</button>
+    </nav>
+
+    <div id="tab-bet" class="max-w-md mx-auto mt-10 p-8 bg-white rounded-3xl shadow-2xl border-t-8 border-red-600 mx-4">
+        <h2 class="text-3xl font-black text-center text-red-700 mb-8 italic">LUCKY 3</h2>
+        <div class="space-y-5">
+            <div>
+                <label class="block text-gray-600 font-bold mb-1">員工工號</label>
+                <input type="text" id="empId" class="w-full border-2 p-3 rounded-xl outline-none focus:border-red-500" placeholder="例如: 1501223">
+            </div>
+            <div>
+                <label class="block text-gray-600 font-bold mb-1">姓名</label>
+                <input type="text" id="name" class="w-full border-2 p-3 rounded-xl outline-none focus:border-red-500" placeholder="王小明">
+            </div>
+            <div>
+                <label class="block text-gray-600 font-bold mb-1">自選 3 位數 (000-999)</label>
+                <input type="number" id="luckyNum" class="w-full border-2 p-3 rounded-xl text-center text-3xl font-bold focus:border-red-500" placeholder="888">
+            </div>
+            <button id="betBtn" onclick="handleBet()" class="w-full bg-red-600 text-white font-black py-4 rounded-2xl text-xl shadow-lg transform active:scale-95 transition">
+                確認投注
+            </button>
+        </div>
+    </div>
+
+    <div id="tab-admin" class="hidden max-w-4xl mx-auto mt-6 p-4">
+        <div class="bg-lucky p-8 rounded-[2rem] shadow-2xl text-center text-white border-4 border-yellow-400">
+            <div class="mb-6">
+                <label class="block text-yellow-200 font-bold mb-2">當前抽獎獎項：</label>
+                <input type="text" id="prizeName" class="bg-red-950 border-2 border-yellow-500 text-yellow-300 text-center text-2xl font-black p-2 rounded-lg outline-none w-full md:w-1/2" placeholder="例如：頭獎 iPhone 15">
+            </div>
+            
+            <div class="flex justify-center space-x-4 mb-8">
+                <div id="digit1" class="slot-box">0</div>
+                <div id="digit2" class="slot-box">0</div>
+                <div id="digit3" class="slot-box">0</div>
+            </div>
+
+            <button onclick="drawWinner()" id="drawBtn" class="bg-yellow-400 hover:bg-yellow-300 text-red-900 font-black px-12 py-4 rounded-full text-2xl shadow-xl transition transform active:scale-95">
+                開始開獎！
+            </button>
+        </div>
+
+        <div class="mt-8 bg-white rounded-2xl p-6 shadow-lg border-2 border-red-50">
+            <h3 class="text-2xl font-black text-red-600 mb-4 border-b-2 pb-2">🏆 中獎清單</h3>
+            <div id="winnersDisplay" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        </div>
+    </div>
+
+    <script>
+        const GAS_URL = "https://script.google.com/macros/s/AKfycbzfQTo2jyc6-HZvduWdAitlTAtNhV48mbas04NoIWoPLJWRqaOvk58ZAhk9Fdy995Zb/exec"; // <--- 替換成你的網址
+        const ADMIN_PWD = "888"; // <--- 管理員密碼
+
+        function switchTab(tab) {
+            document.getElementById('tab-bet').classList.toggle('hidden', tab !== 'bet');
+            document.getElementById('tab-admin').classList.toggle('hidden', tab !== 'admin');
+        }
+
+        function authAdmin() {
+            const pwd = prompt("請輸入管理員密碼：");
+            if(pwd === ADMIN_PWD) switchTab('admin');
+            else if(pwd !== null) alert("密碼錯誤！");
+        }
+
+        // --- 投注邏輯 (含反饋) ---
+        async function handleBet() {
+            const empId = document.getElementById('empId').value;
+            const name = document.getElementById('name').value;
+            let number = document.getElementById('luckyNum').value;
+            const btn = document.getElementById('betBtn');
+
+            if(!empId || !name || number === "") return alert("❌ 欄位不可空白");
+            number = number.toString().padStart(3, '0');
+
+            // UI 狀態：鎖定按鈕
+            btn.disabled = true;
+            btn.innerText = "⏳ 資料同步中...";
+            btn.classList.add('opacity-50');
+
+            try {
+                const res = await fetch(GAS_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({ empId, name, number })
+                });
+                const result = await res.text();
+
+                if (result === "成功") {
+                    alert("✅ 投注成功！\n資料已進入試算表，祝您中獎！");
+                    // 清空欄位
+                    document.getElementById('empId').value = "";
+                    document.getElementById('name').value = "";
+                    document.getElementById('luckyNum').value = "";
+                } else {
+                    alert("⚠️ " + result);
+                }
+            } catch (e) {
+                alert("❌ 連線失敗，請檢查網路環境");
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "確認投注";
+                btn.classList.remove('opacity-50');
+            }
+        }
+
+        // --- 開獎邏輯 ---
+        async function drawWinner() {
+            const prizeName = document.getElementById('prizeName').value || "幸運獎";
+            const btn = document.getElementById('drawBtn');
+            btn.disabled = true;
+
+            const response = await fetch(GAS_URL);
+            const data = await response.json();
+            const pool = data.filter(p => p.status === "未中獎");
+
+            if (pool.length === 0) {
+                alert("目前名單中沒有人可以抽囉！");
+                btn.disabled = false;
+                return;
+            }
+
+            const winner = pool[Math.floor(Math.random() * pool.length)];
+            const target = winner.number.toString().padStart(3, '0');
+
+            runSlot('digit1', target[0], 1000);
+            runSlot('digit2', target[1], 2000);
+            runSlot('digit3', target[2], 3000, async () => {
+                
+                // 回填到 Google Sheets
+                await fetch(GAS_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({ action: 'updateWinner', empId: winner.empId, prizeName })
+                });
+
+                confetti({ particleCount: 200, spread: 90, origin: { y: 0.6 } });
+                
+                const box = document.createElement('div');
+                box.className = "p-4 bg-yellow-50 border-l-8 border-red-500 rounded font-bold shadow-sm flex justify-between animate-bounce";
+                box.innerHTML = `<span class="text-red-700">[${prizeName}]</span> <span>${winner.number} - ${winner.name}</span>`;
+                document.getElementById('winnersDisplay').prepend(box);
+
+                btn.disabled = false;
+            });
+        }
+
+        function runSlot(id, final, duration, callback) {
+            const el = document.getElementById(id);
+            el.classList.add('rolling');
+            const timer = setInterval(() => { el.innerText = Math.floor(Math.random() * 10); }, 80);
+            setTimeout(() => {
+                clearInterval(timer);
+                el.classList.remove('rolling');
+                el.innerText = final;
+                if(callback) callback();
+            }, duration);
+        }
+    </script>
+</body>
+</html>
